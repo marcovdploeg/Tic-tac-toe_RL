@@ -1,6 +1,7 @@
 import numpy as np
 from pathlib import Path
 import pickle
+import time
 
 class Board():
     def __init__(self):
@@ -38,7 +39,7 @@ class Agent:
         force_train: bool = False,
         training_mode: str = "random"
     ):
-        # Training mode can be: random, agent, pretrained agent, pretrained agent stacked, random X
+        # Training mode can be: random, agent, pretrained agent, pretrained agent stacked, random X, tourney
         self.reward_win = reward_win
         self.reward_draw = reward_draw
         self.reward_loss = reward_loss
@@ -146,6 +147,11 @@ class Agent:
                     game = Game()  # need to reset the board each loop
             elif self.training_mode == "random X":
                 game.play_for_training_vs_random_X(self, epsilon)
+            elif self.training_mode == "tourney":
+                # Train the same agent for both O and X
+                game.play_for_training_vs_random(self, epsilon)
+                game = Game()  # need to reset the board
+                game.play_for_training_vs_random_X(self, epsilon)
             else:
                 raise ValueError("Invalid training mode")
 
@@ -166,7 +172,54 @@ class Agent:
             game.play_with_agent(self)
         else:
             game.play_with_agent_X(self)
-    
+
+    def run_tourney(self, n_rounds: int):
+        # Check if the agent has to be trained
+        if not self.Q or self.force_train:
+            print("Commencing agent training")
+            self.train()
+            print("Training complete")
+
+        # Run the tournament
+        print("Now starting the tournament\n")
+        player_points = 0
+        agent_points = 0
+        for i in range(n_rounds):
+            print(f"Round {i+1}/{n_rounds}")
+            game = Game()
+            # Alternate who starts
+            if i % 2 == 0:
+                print("You are X, agent is O")
+                winner = game.play_with_agent(self)
+                if winner == "X":
+                    player_points += 3
+                elif winner == "O":
+                    agent_points += 3
+                elif winner == "":
+                    player_points += 1
+                    agent_points += 1
+            else:
+                print("You are O, agent is X")
+                winner = game.play_with_agent_X(self)
+                if winner == "X":
+                    agent_points += 3
+                elif winner == "O":
+                    player_points += 3
+                elif winner == "":
+                    player_points += 1
+                    agent_points += 1
+            print(f"Current score: Player {player_points}, Agent {agent_points}")
+            print("\n")
+            # Stall for a bit to give the player time to read the score
+            time.sleep(3)
+        print("The tournament has been concluded!")
+        if player_points > agent_points:
+            print(f"You won with {player_points} points against the agent's {agent_points} points!")
+        elif player_points < agent_points:
+            print(f"The agent won with {agent_points} points against your {player_points} points!")
+        else:
+            print(f"It ended in a draw, with both you and the agent having {player_points} points!")
+
     def test(self, n_rounds: int = 10000):
         # Evaluate how well the agent plays the game
         # against a random opponent
@@ -245,7 +298,8 @@ class Game:
             self.board_state.display()
 
     # Play against the agent, where you are X, and the agent is O
-    def play_with_agent(self, agent: Agent):
+    def play_with_agent(self, agent: Agent) -> str:
+        winner = ""
         turns = 0
         while turns < 9:
             self.board_state.display()
@@ -256,6 +310,7 @@ class Game:
                     print()
                     print("X wins!")
                     self.board_state.display()
+                    winner = "X"
                     break
             else:
                 print("O's turn")
@@ -267,6 +322,7 @@ class Game:
                     print()
                     print("O wins!")
                     self.board_state.display()
+                    winner = "O"
                     break
             turns += 1
             print()
@@ -275,11 +331,15 @@ class Game:
             print("Draw!")
             self.board_state.display()
 
+        # Return who won
+        return winner
+
     # Play against the agent, where you are O, and the agent is X
-    def play_with_agent_X(self, agent: Agent):
+    def play_with_agent_X(self, agent: Agent) -> str:
+        winner = ""
         turns = 0
         while turns < 9:
-            self.board_state.display()
+            self.board_state.display() if turns != 0 else None
             if turns % 2 == 0:
                 print("X's turn")
                 # Extract the agent's best play with epsilon=0
@@ -290,6 +350,7 @@ class Game:
                     print()
                     print("X wins!")
                     self.board_state.display()
+                    winner = "X"
                     break
             else:
                 print("O's turn")
@@ -298,6 +359,7 @@ class Game:
                     print()
                     print("O wins!")
                     self.board_state.display()
+                    winner = "O"
                     break
             turns += 1
             print()
@@ -305,6 +367,9 @@ class Game:
         if turns == 9:
             print("Draw!")
             self.board_state.display()
+
+        # Return who won
+        return winner
 
     # Play for training, with the agent vs random choices, without prints
     def play_for_training_vs_random(self, agent: Agent, epsilon: float):
@@ -573,6 +638,11 @@ class Game:
         return outcome
 
 if __name__ == "__main__":
-    agent = Agent()
-    agent.run()
-    agent.test()
+    # For single game against agent
+    #agent = Agent()
+    #agent.run()
+    #agent.test()
+    
+    # For tournament against agent with alternating sides
+    agent = Agent(num_episodes=100000, filename="Q_table_tourney", training_mode="tourney")
+    agent.run_tourney(n_rounds=3)
